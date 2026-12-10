@@ -65,6 +65,10 @@ export class BatchHandle extends Emitter<BatchHandleEvents> {
   // otherwise the same reference is reused (cheap equality checks for consumers).
   private uploadsView: UploadItem[];
 
+  // Last object returned by snapshot(). Handed out again while nothing in it changed,
+  // so React's useSyncExternalStore (which compares with Object.is) sees a stable value.
+  private lastSnapshot: UploadBatch | null = null;
+
   // Running aggregates updated incrementally on each child event so snapshot()
   // is O(1) instead of O(n) per progress tick.
   private aggregateBytesTransferred = 0;
@@ -178,18 +182,31 @@ export class BatchHandle extends Emitter<BatchHandleEvents> {
     this.onChange();
   }
 
+  /** Current totals. Returns the same object until one of its fields changes. */
   snapshot(): UploadBatch {
     const totalProgress =
       this.aggregateTotalBytes > 0
         ? (this.aggregateBytesTransferred / this.aggregateTotalBytes) * 100
         : 0;
-    return {
+    const uploads = this.currentUploads();
+    const last = this.lastSnapshot;
+    if (
+      last !== null &&
+      last.completedCount === this.succeededCount &&
+      last.failedCount === this.failedCount &&
+      last.totalProgress === totalProgress &&
+      last.uploads === uploads
+    ) {
+      return last;
+    }
+    this.lastSnapshot = {
       completedCount: this.succeededCount,
       failedCount: this.failedCount,
       id: this.id,
       totalProgress,
-      uploads: this.currentUploads(),
+      uploads,
     };
+    return this.lastSnapshot;
   }
 
   private currentUploads(): UploadItem[] {

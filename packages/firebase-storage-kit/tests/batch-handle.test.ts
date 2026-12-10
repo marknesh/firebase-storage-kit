@@ -48,7 +48,7 @@ const startManualBatch = () => {
 };
 
 describe("BatchHandle via StorageManager.uploadFiles", () => {
-  it("snapshot().uploads changes reference only when a child upload changes", async () => {
+  it("snapshot() and its uploads change reference only when a child upload changes", async () => {
     const progressCallbacks: ((sent: number, total: number) => void)[] = [];
     const { provider } = createMockProvider({
       uploadBehavior: {
@@ -67,10 +67,12 @@ describe("BatchHandle via StorageManager.uploadFiles", () => {
     await waitForMicrotasks();
     expect(progressCallbacks).toHaveLength(2);
 
-    const first = batch.snapshot().uploads;
-    expect(batch.snapshot().uploads).toBe(first);
+    const firstSnapshot = batch.snapshot();
+    expect(batch.snapshot()).toBe(firstSnapshot);
+    const first = firstSnapshot.uploads;
 
     progressCallbacks[0]?.(1, 5);
+    expect(batch.snapshot()).not.toBe(firstSnapshot);
     const second = batch.snapshot().uploads;
 
     expect(second).not.toBe(first);

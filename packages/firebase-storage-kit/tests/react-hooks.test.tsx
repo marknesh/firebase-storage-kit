@@ -316,4 +316,47 @@ describe("react hooks", () => {
     });
     expect(result.current?.uploads[0]?.status).toBe("uploading");
   });
+
+  it("useBatch renders once on mount", () => {
+    const { provider } = createMockProvider({
+      uploadBehavior: { onStart: () => {}, type: "manual" },
+    });
+    const manager = new StorageManager(provider);
+    const batch = manager.uploadFiles([createTestFile("a.txt")], (file) => ({
+      path: `uploads/${file.name}`,
+    }));
+    let renders = 0;
+    renderHook(() => {
+      renders += 1;
+      return useBatch(batch);
+    });
+    expect(renders).toBe(1);
+  });
+
+  it("useBatch never renders the old batch after the batch changes", () => {
+    const { provider } = createMockProvider({
+      uploadBehavior: { onStart: () => {}, type: "manual" },
+    });
+    const manager = new StorageManager(provider);
+    const startBatch = (name: string) =>
+      manager.uploadFiles([createTestFile(name)], (file) => ({
+        path: `uploads/${file.name}`,
+      }));
+    const first = startBatch("a.txt");
+    const second = startBatch("b.txt");
+    const renderedIds: (string | undefined)[] = [];
+    const { rerender } = renderHook(
+      ({ batch }: { batch: typeof first }) => {
+        const snapshot = useBatch(batch);
+        renderedIds.push(snapshot?.id);
+        return snapshot;
+      },
+      { initialProps: { batch: first } }
+    );
+    renderedIds.length = 0;
+
+    rerender({ batch: second });
+
+    expect(renderedIds).toEqual([second.id]);
+  });
 });
