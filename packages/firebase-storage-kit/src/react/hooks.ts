@@ -5,7 +5,6 @@ import {
   useEffect,
   useMemo,
   useRef,
-  useState,
   useSyncExternalStore,
 } from "react";
 
@@ -26,6 +25,10 @@ import {
 const emptyStorageState: StorageState = { batches: [], uploads: [] };
 
 const selectWholeState = (state: StorageState): StorageState => state;
+
+const noopUnsubscribe = (): void => {
+  // A null handle has no listeners to remove.
+};
 
 /**
  * `useSyncExternalStore` re-renders whenever `getSnapshot` returns a different value (`Object.is`).
@@ -141,50 +144,30 @@ export function useStorageState<T>(
 
 /** Re-renders when the {@link UploadHandle} upload item changes. */
 export const useUpload = (handle: UploadHandle | null): UploadItem | null => {
-  const [upload, setUpload] = useState<UploadItem | null>(() =>
-    handle === null ? null : getUploadHandleSnapshot(handle)
+  const subscribe = useCallback(
+    (onStoreChange: () => void) =>
+      handle === null
+        ? noopUnsubscribe
+        : subscribeToUploadHandle(handle, onStoreChange),
+    [handle]
   );
-
-  useEffect(() => {
-    let unsubscribe: (() => void) | undefined;
-
-    if (handle === null) {
-      setUpload(null);
-    } else {
-      const sync = (): void => {
-        setUpload(getUploadHandleSnapshot(handle));
-      };
-      sync();
-      unsubscribe = subscribeToUploadHandle(handle, sync);
-    }
-
-    return unsubscribe;
-  }, [handle]);
-
-  return upload;
+  // handle.upload keeps its reference until the upload changes, so it is a valid snapshot as is.
+  const getSnapshot = (): UploadItem | null =>
+    handle === null ? null : getUploadHandleSnapshot(handle);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 };
 
 /** Re-renders when the {@link BatchHandle} snapshot changes. */
 export const useBatch = (batch: BatchHandle | null): UploadBatch | null => {
-  const [snapshot, setSnapshot] = useState<UploadBatch | null>(() =>
-    batch === null ? null : getBatchHandleSnapshot(batch)
+  const subscribe = useCallback(
+    (onStoreChange: () => void) =>
+      batch === null
+        ? noopUnsubscribe
+        : subscribeToBatchHandle(batch, onStoreChange),
+    [batch]
   );
-
-  useEffect(() => {
-    let unsubscribe: (() => void) | undefined;
-
-    if (batch === null) {
-      setSnapshot(null);
-    } else {
-      const sync = (): void => {
-        setSnapshot(getBatchHandleSnapshot(batch));
-      };
-      sync();
-      unsubscribe = subscribeToBatchHandle(batch, sync);
-    }
-
-    return unsubscribe;
-  }, [batch]);
-
-  return snapshot;
+  // batch.snapshot() returns the same object until the totals change.
+  const getSnapshot = (): UploadBatch | null =>
+    batch === null ? null : getBatchHandleSnapshot(batch);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 };
