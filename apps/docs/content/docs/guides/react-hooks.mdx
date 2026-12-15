@@ -31,7 +31,7 @@ function App() {
 }
 ```
 
-`useStorageManager` memoizes one [StorageManager](/docs/api/storage-manager) per `storage` instance.
+`useStorageManager` keeps one [StorageManager](/docs/api/storage-manager) per `storage` instance, and creates a new one only when `storage` changes.
 
 ## Global upload list
 
