@@ -5,6 +5,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
 } from "react";
 
@@ -93,8 +94,20 @@ const useSelectedStorageState = <T>(
 /**
  * Creates one {@link StorageManager} per `storage` instance (stable while `storage` is unchanged).
  */
-export const useStorageManager = (storage: FirebaseStorage): StorageManager =>
-  useMemo(() => new StorageManager(storage), [storage]);
+export const useStorageManager = (storage: FirebaseStorage): StorageManager => {
+  // useState, not useMemo: React may drop a useMemo cache, which would lose every upload.
+  const [current, setCurrent] = useState(() => ({
+    manager: new StorageManager(storage),
+    storage,
+  }));
+  if (current.storage !== storage) {
+    // New storage: swap the manager during render, so this render already uses it.
+    const next = { manager: new StorageManager(storage), storage };
+    setCurrent(next);
+    return next.manager;
+  }
+  return current.manager;
+};
 
 /** Second argument of {@link useStorageState} when you pass a selector. */
 export interface StorageStateSelectorOptions<T> {

@@ -3,18 +3,20 @@ import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { memo } from "react";
+import { memo, StrictMode } from "react";
 
 import { StorageManager } from "../src/core/storage-manager";
 import {
   StorageManagerProvider,
   useBatch,
+  useStorageManager,
   useStorageState,
   useUpload,
 } from "../src/react";
 import type { UploadItem } from "../src/types/upload";
 import {
   createMockProvider,
+  createTestFirebaseStorage,
   waitForMicrotasks,
   waitForUploadSettled,
 } from "./helpers/mock-provider";
@@ -52,6 +54,22 @@ const sameStatuses = (a: string[], b: string[]): boolean =>
   a.length === b.length && a.every((status, i) => status === b[i]);
 
 describe("react hooks", () => {
+  it("useStorageManager keeps one manager per storage instance", () => {
+    const first = createTestFirebaseStorage();
+    const second = createTestFirebaseStorage();
+    const { result, rerender } = renderHook(
+      ({ storage }) => useStorageManager(storage),
+      { initialProps: { storage: first }, wrapper: StrictMode }
+    );
+    const firstManager = result.current;
+
+    rerender({ storage: first });
+    expect(result.current).toBe(firstManager);
+
+    rerender({ storage: second });
+    expect(result.current).not.toBe(firstManager);
+  });
+
   it("memoized children re-render when an upload's progress changes", async () => {
     let reportProgress: ((sent: number, total: number) => void) | undefined;
     const { provider } = createMockProvider({
