@@ -52,6 +52,22 @@ subscribe(listener: (state: StorageState) => void): () => void
 
 Calls `listener` on every state change. Returns an unsubscribe function.
 
+### clearFinished
+
+```ts
+clearFinished(): void
+```
+
+Removes finished uploads (`success`, `error`, or `canceled`) from `getState()`. A batch and its uploads are removed only when every upload in it is finished. Call it when you no longer need to show finished items, so the lists don't keep growing.
+
+### remove
+
+```ts
+remove(id: string): boolean
+```
+
+Removes one finished upload, or one finished batch with its uploads, by id. Returns `false` and removes nothing when the id is unknown, still running, or belongs to an upload inside a batch (remove the batch instead).
+
 ### exists
 
 ```ts

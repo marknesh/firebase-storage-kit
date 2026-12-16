@@ -6,7 +6,7 @@ import type {
 import type { ListOptions, StorageListResult } from "../types/list";
 import type { FileMetadata } from "../types/metadata";
 import type { ProviderUploadTask, UploadOptions } from "../types/provider";
-import type { StorageState, UploadItem } from "../types/upload";
+import type { StorageState, UploadItem, UploadStatus } from "../types/upload";
 import type { BatchOptions } from "./batch-handle";
 import { BatchHandle } from "./batch-handle";
 import { CONFLICT_ERROR_CODES, ConflictError } from "./path-conflict";
@@ -22,6 +22,18 @@ import {
   validateUploadSync,
 } from "./validation";
 
+const finishedStatuses: ReadonlySet<UploadStatus> = new Set([
+  "success",
+  "error",
+  "canceled",
+]);
+
+const isFinished = (handle: UploadHandle): boolean =>
+  finishedStatuses.has(handle.upload.status);
+
+const isBatchFinished = (batch: BatchHandle): boolean =>
+  batch.uploads.every(isFinished);
+
 /**
  * Manages file uploads and storage queries.
  *
@@ -31,8 +43,8 @@ import {
  */
 export class StorageManager {
   private readonly provider: StorageProvider;
-  private readonly uploadHandles: UploadHandle[] = [];
-  private readonly batches: BatchHandle[] = [];
+  private uploadHandles: UploadHandle[] = [];
+  private batches: BatchHandle[] = [];
   private readonly changeListeners = new Set<(state: StorageState) => void>();
   private cachedState: StorageState | null = null;
   private readonly uploadOptionsByHandleId = new Map<string, UploadOptions>();
@@ -194,6 +206,54 @@ export class StorageManager {
     this.notifyChange();
     batch._start();
     return batch;
+  }
+
+  /**
+   * Removes finished uploads and batches from {@link StorageManager.getState}, so the lists don't
+   * keep growing. An upload is finished when its status is `success`, `error`, or `canceled`.
+   * A batch is removed with its uploads only when every upload in it is finished.
+   */
+  clearFinished(): void {
+    const batchIds = new Set(
+      this.batches.filter(isBatchFinished).map((batch) => batch.id)
+    );
+    this.removeEntries(
+      (handle) =>
+        handle.upload.batchId === undefined
+          ? isFinished(handle)
+          : batchIds.has(handle.upload.batchId),
+      batchIds
+    );
+  }
+
+  /**
+   * Removes one finished upload or batch (with its uploads) by id. Returns `false` and removes
+   * nothing when the id is unknown, still running, or belongs to an upload inside a batch
+   * (remove the batch instead).
+   */
+  remove(id: string): boolean {
+    const batch = this.batches.find((b) => b.id === id);
+    if (batch !== undefined) {
+      if (!isBatchFinished(batch)) {
+        return false;
+      }
+      this.removeEntries(
+        (handle) => handle.upload.batchId === id,
+        new Set([id])
+      );
+      return true;
+    }
+
+    const upload = this.uploadHandles.find((h) => h.upload.id === id);
+    if (
+      upload === undefined ||
+      upload.upload.batchId !== undefined ||
+      !isFinished(upload)
+    ) {
+      return false;
+    }
+    this.removeEntries((handle) => handle === upload, new Set());
+    return true;
   }
 
   private createHandle(
@@ -417,6 +477,28 @@ export class StorageManager {
     });
 
     retryController.runAttempt();
+  }
+
+  private removeEntries(
+    shouldRemove: (handle: UploadHandle) => boolean,
+    batchIds: ReadonlySet<string>
+  ): void {
+    const uploads = this.uploadHandles.filter((h) => !shouldRemove(h));
+    const batches = this.batches.filter((b) => !batchIds.has(b.id));
+    if (
+      uploads.length === this.uploadHandles.length &&
+      batches.length === this.batches.length
+    ) {
+      return;
+    }
+    for (const handle of this.uploadHandles) {
+      if (shouldRemove(handle)) {
+        this.uploadOptionsByHandleId.delete(handle.upload.id);
+      }
+    }
+    this.uploadHandles = uploads;
+    this.batches = batches;
+    this.notifyChange();
   }
 
   private notifyChange(): void {
