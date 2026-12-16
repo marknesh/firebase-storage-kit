@@ -160,24 +160,61 @@ describe("StorageManager", () => {
       expect(states.at(-1)).toBe(1);
     });
 
-    it("does not hand later listeners an old state after a listener changes it", async () => {
+    it("gives every listener each state in order when a listener changes the state", async () => {
       const { finish, manager } = startManualManager();
       manager.uploadFile(createTestFile("a.txt"), { path: "a.txt" });
       await waitForMicrotasks();
+      const received = {
+        after: [] as StorageState[],
+        before: [] as StorageState[],
+        clearing: [] as StorageState[],
+      };
+      manager.subscribe((state) => {
+        received.before.push(state);
+      });
       manager.subscribe((state) => {
         if (state.uploads.some((u) => u.status === "success")) {
           manager.clearFinished();
         }
+        received.clearing.push(state);
       });
-      const received: StorageState[] = [];
       manager.subscribe((state) => {
-        received.push(state);
+        received.after.push(state);
       });
 
       finish("a.txt");
 
-      expect(manager.getState().uploads).toHaveLength(0);
-      expect(received).toEqual([manager.getState()]);
+      const current = manager.getState();
+      expect(current.uploads).toHaveLength(0);
+      for (const states of Object.values(received)) {
+        expect(states.map((s) => s.uploads.map((u) => u.status))).toEqual([
+          ["success"],
+          [],
+        ]);
+        expect(states.at(-1)).toBe(current);
+      }
+    });
+
+    it("keeps notifying after a listener throws", () => {
+      const { manager } = startManualManager();
+      let shouldThrow = true;
+      manager.subscribe(() => {
+        if (shouldThrow) {
+          shouldThrow = false;
+          throw new Error("listener failed");
+        }
+      });
+      const counts: number[] = [];
+      manager.subscribe((state) => {
+        counts.push(state.uploads.length);
+      });
+
+      expect(() =>
+        manager.uploadFile(createTestFile("a.txt"), { path: "a.txt" })
+      ).toThrow("listener failed");
+      manager.uploadFile(createTestFile("b.txt"), { path: "b.txt" });
+
+      expect(counts.at(-1)).toBe(2);
     });
   });
 

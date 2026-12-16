@@ -47,8 +47,10 @@ export class StorageManager {
   private batches: BatchHandle[] = [];
   private readonly changeListeners = new Set<(state: StorageState) => void>();
   private cachedState: StorageState | null = null;
-  // Counts notifyChange calls, so a loop can tell that a listener started a newer one.
-  private notifyGeneration = 0;
+  // True while listeners run. A change made by a listener then waits for the next round, so no
+  // listener is called inside another and each gets the states in order.
+  private notifying = false;
+  private notifyPending = false;
   private readonly uploadOptionsByHandleId = new Map<string, UploadOptions>();
 
   constructor(provider: StorageProvider) {
@@ -505,17 +507,22 @@ export class StorageManager {
 
   private notifyChange(): void {
     this.cachedState = null;
-    this.notifyGeneration += 1;
-    const generation = this.notifyGeneration;
-    const state = this.getState();
-    for (const listener of this.changeListeners) {
-      listener(state);
-      // A listener changed the state (e.g. called clearFinished), so a newer notify already
-      // delivered the current state to every listener. Stop here, or the listeners after this
-      // one would get the old `state` last and keep it.
-      if (this.notifyGeneration !== generation) {
-        return;
-      }
+    if (this.notifying) {
+      this.notifyPending = true;
+      return;
+    }
+    this.notifying = true;
+    try {
+      do {
+        this.notifyPending = false;
+        const state = this.getState();
+        for (const listener of this.changeListeners) {
+          listener(state);
+        }
+      } while (this.notifyPending);
+    } finally {
+      this.notifying = false;
+      this.notifyPending = false;
     }
   }
 }
