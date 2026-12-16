@@ -1,6 +1,7 @@
 import { describe, expect, it, mock, spyOn } from "bun:test";
 
 import { StorageManager } from "../src/core/storage-manager";
+import type { StorageState } from "../src/types/upload";
 import {
   createMockProvider,
   waitForMicrotasks,
@@ -157,6 +158,26 @@ describe("StorageManager", () => {
 
       expect(states).toContain(1);
       expect(states.at(-1)).toBe(1);
+    });
+
+    it("does not hand later listeners an old state after a listener changes it", async () => {
+      const { finish, manager } = startManualManager();
+      manager.uploadFile(createTestFile("a.txt"), { path: "a.txt" });
+      await waitForMicrotasks();
+      manager.subscribe((state) => {
+        if (state.uploads.some((u) => u.status === "success")) {
+          manager.clearFinished();
+        }
+      });
+      const received: StorageState[] = [];
+      manager.subscribe((state) => {
+        received.push(state);
+      });
+
+      finish("a.txt");
+
+      expect(manager.getState().uploads).toHaveLength(0);
+      expect(received).toEqual([manager.getState()]);
     });
   });
 
