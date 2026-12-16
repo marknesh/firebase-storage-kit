@@ -8,6 +8,28 @@ import {
 } from "./helpers/mock-provider";
 import { createTestFile } from "./helpers/test-file";
 
+// Uploads that wait until the test finishes them by path.
+const startManualManager = () => {
+  const finishers = new Map<string, () => void>();
+  const { provider } = createMockProvider({
+    uploadBehavior: {
+      onStart: (_file, options, callbacks) => {
+        finishers.set(options.path, () => {
+          callbacks.onSuccess(`https://example.com/${options.path}`);
+        });
+      },
+      type: "manual",
+    },
+  });
+  const manager = new StorageManager(provider);
+  const finish = (path: string): void => {
+    finishers.get(path)?.();
+  };
+  return { finish, manager };
+};
+
+const byPath = (file: File) => ({ path: file.name });
+
 describe("StorageManager", () => {
   describe("uploadFile", () => {
     it("returns a handle and tracks upload state through success", async () => {
@@ -156,6 +178,69 @@ describe("StorageManager", () => {
       const third = manager.getState();
       expect(third).not.toBe(first);
       expect(third.uploads).toHaveLength(2);
+    });
+  });
+
+  describe("clearFinished", () => {
+    it("removes finished uploads and batches and keeps running ones", async () => {
+      const { finish, manager } = startManualManager();
+      manager.uploadFile(createTestFile("done.txt"), { path: "done.txt" });
+      manager.uploadFile(createTestFile("running.txt"), {
+        path: "running.txt",
+      });
+      manager.uploadFiles([createTestFile("b1.txt")], byPath);
+      const runningBatch = manager.uploadFiles(
+        [createTestFile("b2.txt"), createTestFile("b3.txt")],
+        byPath
+      );
+      await waitForMicrotasks();
+      finish("done.txt");
+      finish("b1.txt");
+      finish("b2.txt");
+      const listener = mock(() => {});
+      manager.subscribe(listener);
+
+      manager.clearFinished();
+
+      const state = manager.getState();
+      expect(state.uploads.map((u) => u.path)).toEqual([
+        "running.txt",
+        "b2.txt",
+        "b3.txt",
+      ]);
+      expect(state.batches.map((b) => b.id)).toEqual([runningBatch.id]);
+      expect(listener).toHaveBeenCalledTimes(1);
+
+      manager.clearFinished();
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("remove", () => {
+    it("removes only finished uploads and batches", async () => {
+      const { finish, manager } = startManualManager();
+      const done = manager.uploadFile(createTestFile("done.txt"), {
+        path: "done.txt",
+      });
+      const running = manager.uploadFile(createTestFile("running.txt"), {
+        path: "running.txt",
+      });
+      const batch = manager.uploadFiles([createTestFile("b1.txt")], byPath);
+      await waitForMicrotasks();
+      finish("done.txt");
+      finish("b1.txt");
+
+      expect(manager.remove(running.upload.id)).toBe(false);
+      expect(manager.remove(batch.uploads[0]?.upload.id ?? "")).toBe(false);
+      expect(manager.remove("unknown")).toBe(false);
+      expect(manager.getState().uploads).toHaveLength(3);
+
+      expect(manager.remove(done.upload.id)).toBe(true);
+      expect(manager.remove(batch.id)).toBe(true);
+      expect(manager.getState().uploads.map((u) => u.path)).toEqual([
+        "running.txt",
+      ]);
+      expect(manager.getState().batches).toHaveLength(0);
     });
   });
 
