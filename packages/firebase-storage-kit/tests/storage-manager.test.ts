@@ -212,9 +212,58 @@ describe("StorageManager", () => {
       expect(() =>
         manager.uploadFile(createTestFile("a.txt"), { path: "a.txt" })
       ).toThrow("listener failed");
+      expect(counts).toEqual([1]);
       manager.uploadFile(createTestFile("b.txt"), { path: "b.txt" });
 
       expect(counts.at(-1)).toBe(2);
+    });
+
+    it("still delivers a change made by a listener when a later listener throws", async () => {
+      const { finish, manager } = startManualManager();
+      manager.uploadFile(createTestFile("a.txt"), { path: "a.txt" });
+      await waitForMicrotasks();
+      const recorded: StorageState[] = [];
+      manager.subscribe((state) => {
+        recorded.push(state);
+      });
+      manager.subscribe((state) => {
+        if (state.uploads.some((u) => u.status === "success")) {
+          manager.clearFinished();
+        }
+      });
+      let shouldThrow = true;
+      manager.subscribe(() => {
+        if (shouldThrow) {
+          shouldThrow = false;
+          throw new Error("listener failed");
+        }
+      });
+
+      expect(() => {
+        finish("a.txt");
+      }).toThrow("listener failed");
+
+      const current = manager.getState();
+      expect(current.uploads).toHaveLength(0);
+      expect(recorded.at(-1)).toBe(current);
+    });
+
+    it("throws instead of looping forever when listeners keep changing the state", () => {
+      const { manager } = startManualManager();
+      let listenerCalls = 0;
+      manager.subscribe(() => {
+        listenerCalls += 1;
+        if (listenerCalls < 1000) {
+          manager.uploadFile(createTestFile(`${listenerCalls}.txt`), {
+            path: `${listenerCalls}.txt`,
+          });
+        }
+      });
+
+      expect(() =>
+        manager.uploadFile(createTestFile("start.txt"), { path: "start.txt" })
+      ).toThrow();
+      expect(listenerCalls).toBeLessThan(1000);
     });
   });
 

@@ -34,6 +34,9 @@ const isFinished = (handle: UploadHandle): boolean =>
 const isBatchFinished = (batch: BatchHandle): boolean =>
   batch.uploads.every(isFinished);
 
+// Listeners that change the state on every call would otherwise keep notifyChange looping forever.
+const maxNotifyRounds = 100;
+
 /**
  * Manages file uploads and storage queries.
  *
@@ -48,7 +51,7 @@ export class StorageManager {
   private readonly changeListeners = new Set<(state: StorageState) => void>();
   private cachedState: StorageState | null = null;
   // True while listeners run. A change made by a listener then waits for the next round, so no
-  // listener is called inside another and each gets the states in order.
+  // listener is called inside another and each ends on the current state.
   private notifying = false;
   private notifyPending = false;
   private readonly uploadOptionsByHandleId = new Map<string, UploadOptions>();
@@ -512,17 +515,34 @@ export class StorageManager {
       return;
     }
     this.notifying = true;
+    // A throwing listener must not stop the others from getting this round or a pending one,
+    // so the first error is held and rethrown once every listener is current.
+    let firstError: { error: unknown } | undefined;
     try {
+      let rounds = 0;
       do {
+        rounds += 1;
+        if (rounds > maxNotifyRounds) {
+          throw new Error(
+            `StorageManager: subscribe listeners changed the state ${maxNotifyRounds} times in a row. A listener is probably changing the state on every call.`
+          );
+        }
         this.notifyPending = false;
         const state = this.getState();
         for (const listener of this.changeListeners) {
-          listener(state);
+          try {
+            listener(state);
+          } catch (error) {
+            firstError ??= { error };
+          }
         }
       } while (this.notifyPending);
     } finally {
       this.notifying = false;
       this.notifyPending = false;
+    }
+    if (firstError) {
+      throw firstError.error;
     }
   }
 }
