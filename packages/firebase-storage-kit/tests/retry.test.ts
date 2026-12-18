@@ -263,4 +263,48 @@ describe("upload retries", () => {
     expect(spies.upload).toHaveBeenCalledTimes(2);
     expect(batch.snapshot().completedCount).toBe(1);
   });
+
+  it("does not upload again when an error arrives after success", async () => {
+    // Behaves like a provider that reports a throw from onSuccess as an upload error.
+    const { provider, spies } = createMockProvider({
+      uploadBehavior: {
+        onStart: (_file, options, callbacks) => {
+          queueMicrotask(() => {
+            try {
+              callbacks.onSuccess(`https://example.com/${options.path}`);
+            } catch (error) {
+              callbacks.onError(
+                error instanceof Error ? error : new Error(String(error))
+              );
+            }
+          });
+        },
+        type: "manual",
+      },
+    });
+    const manager = new StorageManager(provider);
+    let listenerHasThrown = false;
+    manager.subscribe((state) => {
+      if (!listenerHasThrown && state.uploads[0]?.status === "success") {
+        listenerHasThrown = true;
+        throw new Error("listener failed");
+      }
+    });
+    const onRetry = mock(() => {});
+
+    const handle = manager.uploadFile(createTestFile("photo.jpg"), {
+      path: "uploads/photo.jpg",
+      retry: { initialDelayMs: 1, jitter: false },
+    });
+    handle.on("retry", onRetry);
+
+    await waitForMicrotasks();
+    await delay(20);
+    await waitForMicrotasks();
+
+    expect(listenerHasThrown).toBe(true);
+    expect(spies.upload).toHaveBeenCalledTimes(1);
+    expect(handle.upload.status).toBe("success");
+    expect(onRetry).not.toHaveBeenCalled();
+  });
 });
