@@ -1,5 +1,23 @@
 # firebase-storage-kit
 
+## 1.7.0
+
+### Minor Changes
+
+- [#68](https://github.com/marknesh/firebase-storage-kit/pull/68) [`e24a74e`](https://github.com/marknesh/firebase-storage-kit/commit/e24a74e764481e4e04d2bd39805d3029434a7c4d) Thanks [@marknesh](https://github.com/marknesh)! - Add `StorageManager.clearFinished()` and `StorageManager.remove(id)`. Finished uploads and batches used to stay in `getState()` forever; these remove them so the lists stop growing.
+
+### Patch Changes
+
+- [#64](https://github.com/marknesh/firebase-storage-kit/pull/64) [`ab4e939`](https://github.com/marknesh/firebase-storage-kit/commit/ab4e939ba91382510cf0de4f37b8daa1257f1f8a) Thanks [@marknesh](https://github.com/marknesh)! - `useUpload` and `useBatch` now read the handle during render with `useSyncExternalStore`. They no longer show the previous handle's data for one render when the handle changes, and `useBatch` no longer renders twice on mount. `BatchHandle.snapshot()` now returns the same object until the batch changes.
+
+- [#69](https://github.com/marknesh/firebase-storage-kit/pull/69) [`a6f84a3`](https://github.com/marknesh/firebase-storage-kit/commit/a6f84a352feeb8e86d5d9e57829de5c8b214f0b0) Thanks [@marknesh](https://github.com/marknesh)! - `subscribe` listeners now end on the current state when a listener changes the state while being notified (for example by calling `clearFinished()`). Before, the listeners after it got the new state and then the old one, and kept the old one, and the listener that made the change also kept the old state if it used it afterwards. A change made inside a listener is now delivered to all listeners once the current round has finished, instead of in the middle of it. Several changes made in the same round are delivered together as one state.
+
+  A listener that throws no longer stops the other listeners from being notified: they all still get the state, including any change made during that round, and the first error is rethrown afterwards. Listeners that keep changing the state on every call now throw an error after 10,000 rounds instead of overflowing the stack. If a listener also threw, its error is the one rethrown.
+
+- [#70](https://github.com/marknesh/firebase-storage-kit/pull/70) [`a51e42c`](https://github.com/marknesh/firebase-storage-kit/commit/a51e42c9ba342b2234a6d4c67d5ba071016c2cdb) Thanks [@marknesh](https://github.com/marknesh)! - Never upload a file again after it finished. If a `subscribe` listener threw while being told about a successful upload, the throw was reported as an upload error and retried, so the same file was uploaded twice while the handle still showed `success`. Retries now stop once an upload has succeeded, failed or been canceled, and the Firebase provider rethrows an error from the success callback as an uncaught error instead of passing it to `onError`.
+
+- [#67](https://github.com/marknesh/firebase-storage-kit/pull/67) [`1489225`](https://github.com/marknesh/firebase-storage-kit/commit/1489225997cbd1673e0c8062e2cbb2e61081aa1f) Thanks [@marknesh](https://github.com/marknesh)! - `useStorageManager` now holds its manager in `useState` instead of `useMemo`. React treats a `useMemo` cache as something it may throw away, which would replace the manager and lose its uploads.
+
 ## 1.6.4
 
 ### Patch Changes
