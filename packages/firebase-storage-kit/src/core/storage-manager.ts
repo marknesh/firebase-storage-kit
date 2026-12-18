@@ -34,6 +34,11 @@ const isFinished = (handle: UploadHandle): boolean =>
 const isBatchFinished = (batch: BatchHandle): boolean =>
   batch.uploads.every(isFinished);
 
+// Listeners that change the state on every call would otherwise keep notifyChange looping forever.
+// Set far above real chains of one-change-per-call listeners, which the old recursive notify
+// finished as long as the stack allowed (several thousand calls).
+const maxNotifyRounds = 10_000;
+
 /**
  * Manages file uploads and storage queries.
  *
@@ -47,6 +52,10 @@ export class StorageManager {
   private batches: BatchHandle[] = [];
   private readonly changeListeners = new Set<(state: StorageState) => void>();
   private cachedState: StorageState | null = null;
+  // True while listeners run. A change made by a listener then waits for the next round, so no
+  // listener is called inside another and each ends on the current state.
+  private notifying = false;
+  private notifyPending = false;
   private readonly uploadOptionsByHandleId = new Map<string, UploadOptions>();
 
   constructor(provider: StorageProvider) {
@@ -503,9 +512,44 @@ export class StorageManager {
 
   private notifyChange(): void {
     this.cachedState = null;
-    const state = this.getState();
-    for (const listener of this.changeListeners) {
-      listener(state);
+    if (this.notifying) {
+      this.notifyPending = true;
+      return;
+    }
+    this.notifying = true;
+    // A throwing listener must not stop the others from getting this round or a pending one,
+    // so the first error is held and rethrown once every listener is current.
+    let firstError: { error: unknown } | undefined;
+    let tooManyRounds = false;
+    try {
+      let rounds = 0;
+      do {
+        rounds += 1;
+        if (rounds > maxNotifyRounds) {
+          tooManyRounds = true;
+          break;
+        }
+        this.notifyPending = false;
+        const state = this.getState();
+        for (const listener of this.changeListeners) {
+          try {
+            listener(state);
+          } catch (error) {
+            firstError ??= { error };
+          }
+        }
+      } while (this.notifyPending);
+    } finally {
+      this.notifying = false;
+      this.notifyPending = false;
+    }
+    if (firstError) {
+      throw firstError.error;
+    }
+    if (tooManyRounds) {
+      throw new Error(
+        `StorageManager: subscribe listeners changed the state ${maxNotifyRounds} times in a row. A listener is probably changing the state on every call.`
+      );
     }
   }
 }
