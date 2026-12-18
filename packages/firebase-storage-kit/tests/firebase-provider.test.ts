@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, mock } from "bun:test";
+import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 
 import { FirebaseStorageProvider } from "../src/providers/firebase-provider";
 import {
@@ -264,6 +264,42 @@ describe("FirebaseStorageProvider", () => {
       await waitForMicrotasks();
 
       expect(onError).toHaveBeenCalledWith(expect.any(Error));
+    });
+
+    it("rethrows an onSuccess throw outside the upload instead of calling onError", async () => {
+      const listenerError = new Error("listener failed");
+      const queuedTasks: VoidFunction[] = [];
+      // Capture instead of run: the rethrown error would otherwise fail this test as uncaught.
+      const queueMicrotaskSpy = spyOn(
+        globalThis,
+        "queueMicrotask"
+      ).mockImplementation((task) => {
+        queuedTasks.push(task);
+      });
+      const onError = mock(() => {});
+
+      try {
+        provider.upload(
+          new File(["hello"], "hello.txt"),
+          { path: "uploads/hello.txt" },
+          {
+            onError,
+            onProgress: mock(() => {}),
+            onSuccess: () => {
+              throw listenerError;
+            },
+          }
+        );
+
+        await waitForMicrotasks();
+        await waitForMicrotasks();
+      } finally {
+        queueMicrotaskSpy.mockRestore();
+      }
+
+      expect(onError).not.toHaveBeenCalled();
+      expect(queuedTasks).toHaveLength(1);
+      expect(() => queuedTasks[0]?.()).toThrow(listenerError);
     });
 
     it("delegates cancel to the firebase task", () => {

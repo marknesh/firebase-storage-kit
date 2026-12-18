@@ -27,6 +27,14 @@ const isStorageError = (error: unknown): error is StorageError =>
 const toError = (error: unknown): Error =>
   error instanceof Error ? error : new Error(String(error));
 
+// Throws on a fresh microtask, so the runtime reports it as an uncaught error (window "error",
+// process "uncaughtException"), the same way a throwing event listener is reported.
+const rethrowOutsideUpload = (error: unknown): void => {
+  queueMicrotask(() => {
+    throw error;
+  });
+};
+
 export class FirebaseStorageProvider implements StorageProvider {
   private readonly storage: FirebaseStorage;
 
@@ -65,11 +73,19 @@ export class FirebaseStorageProvider implements StorageProvider {
       },
       () => {
         void (async () => {
+          let downloadURL: string;
           try {
-            const downloadURL = await getDownloadURL(storageRef);
-            callbacks.onSuccess(downloadURL);
+            downloadURL = await getDownloadURL(storageRef);
           } catch (error) {
             callbacks.onError(toError(error));
+            return;
+          }
+          try {
+            callbacks.onSuccess(downloadURL);
+          } catch (error) {
+            // The upload succeeded, so a throw from onSuccess (e.g. a subscribe listener) is not
+            // an upload failure and must not reach onError.
+            rethrowOutsideUpload(error);
           }
         })();
       }

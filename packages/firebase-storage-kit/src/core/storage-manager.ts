@@ -402,9 +402,13 @@ export class StorageManager {
       pendingRetryError = null;
     };
 
+    // A finished handle (success, error or canceled) must never start another attempt, even if
+    // the provider reports an error after success (e.g. a listener threw inside onSuccess).
+    const shouldStop = (): boolean => aborted || handle._isTerminated();
+
     const retryController = {
       runAttempt: (): void => {
-        if (aborted) {
+        if (shouldStop()) {
           return;
         }
 
@@ -414,7 +418,7 @@ export class StorageManager {
         currentTask = this.provider.upload(handle.upload.file, options, {
           onError: (error) => {
             currentTask = null;
-            if (aborted) {
+            if (shouldStop()) {
               return;
             }
 
@@ -445,7 +449,7 @@ export class StorageManager {
         handle._attachTask(currentTask);
       },
       scheduleRetry: (error: Error, delayMs: number): void => {
-        if (aborted) {
+        if (shouldStop()) {
           return;
         }
 
@@ -459,7 +463,7 @@ export class StorageManager {
 
         retryTimeout = setTimeout(() => {
           retryTimeout = null;
-          if (aborted || pausedDuringRetry) {
+          if (shouldStop() || pausedDuringRetry) {
             return;
           }
           pendingRetryError = null;
