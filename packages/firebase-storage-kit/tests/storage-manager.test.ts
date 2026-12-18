@@ -1,6 +1,7 @@
 import { describe, expect, it, mock, spyOn } from "bun:test";
 
 import { StorageManager } from "../src/core/storage-manager";
+import type { StorageState } from "../src/types/upload";
 import {
   createMockProvider,
   waitForMicrotasks,
@@ -157,6 +158,158 @@ describe("StorageManager", () => {
 
       expect(states).toContain(1);
       expect(states.at(-1)).toBe(1);
+    });
+
+    it("gives every listener each state in order when a listener changes the state", async () => {
+      const { finish, manager } = startManualManager();
+      manager.uploadFile(createTestFile("a.txt"), { path: "a.txt" });
+      await waitForMicrotasks();
+      const received = {
+        after: [] as StorageState[],
+        before: [] as StorageState[],
+        clearing: [] as StorageState[],
+      };
+      manager.subscribe((state) => {
+        received.before.push(state);
+      });
+      manager.subscribe((state) => {
+        if (state.uploads.some((u) => u.status === "success")) {
+          manager.clearFinished();
+        }
+        received.clearing.push(state);
+      });
+      manager.subscribe((state) => {
+        received.after.push(state);
+      });
+
+      finish("a.txt");
+
+      const current = manager.getState();
+      expect(current.uploads).toHaveLength(0);
+      for (const states of Object.values(received)) {
+        expect(states.map((s) => s.uploads.map((u) => u.status))).toEqual([
+          ["success"],
+          [],
+        ]);
+        expect(states.at(-1)).toBe(current);
+      }
+    });
+
+    it("keeps notifying after a listener throws", () => {
+      const { manager } = startManualManager();
+      let shouldThrow = true;
+      manager.subscribe(() => {
+        if (shouldThrow) {
+          shouldThrow = false;
+          throw new Error("listener failed");
+        }
+      });
+      const counts: number[] = [];
+      manager.subscribe((state) => {
+        counts.push(state.uploads.length);
+      });
+
+      expect(() =>
+        manager.uploadFile(createTestFile("a.txt"), { path: "a.txt" })
+      ).toThrow("listener failed");
+      expect(counts).toEqual([1]);
+      manager.uploadFile(createTestFile("b.txt"), { path: "b.txt" });
+
+      expect(counts.at(-1)).toBe(2);
+    });
+
+    it("still delivers a change made by a listener when a later listener throws", async () => {
+      const { finish, manager } = startManualManager();
+      manager.uploadFile(createTestFile("a.txt"), { path: "a.txt" });
+      await waitForMicrotasks();
+      const recorded: StorageState[] = [];
+      manager.subscribe((state) => {
+        recorded.push(state);
+      });
+      manager.subscribe((state) => {
+        if (state.uploads.some((u) => u.status === "success")) {
+          manager.clearFinished();
+        }
+      });
+      let shouldThrow = true;
+      manager.subscribe(() => {
+        if (shouldThrow) {
+          shouldThrow = false;
+          throw new Error("listener failed");
+        }
+      });
+
+      expect(() => {
+        finish("a.txt");
+      }).toThrow("listener failed");
+
+      const current = manager.getState();
+      expect(current.uploads).toHaveLength(0);
+      expect(recorded.at(-1)).toBe(current);
+    });
+
+    it("finishes a long chain of listener changes that stops on its own", () => {
+      const { manager } = startManualManager();
+      const queued = Array.from({ length: 500 }, (_, index) => `${index}.txt`);
+      const recorded: StorageState[] = [];
+      manager.subscribe((state) => {
+        recorded.push(state);
+        const next = queued.shift();
+        if (next !== undefined) {
+          manager.uploadFile(createTestFile(next), { path: next });
+        }
+      });
+
+      manager.uploadFile(createTestFile("start.txt"), { path: "start.txt" });
+
+      expect(queued).toHaveLength(0);
+      expect(manager.getState().uploads).toHaveLength(501);
+      expect(recorded.at(-1)).toBe(manager.getState());
+    });
+
+    it("throws instead of looping forever when listeners keep changing the state", async () => {
+      const { manager } = startManualManager();
+      const handle = manager.uploadFile(createTestFile("a.txt"), {
+        path: "a.txt",
+      });
+      await waitForMicrotasks();
+      manager.subscribe(() => {
+        if (handle.upload.status === "paused") {
+          handle.resume();
+        } else {
+          handle.pause();
+        }
+      });
+
+      expect(() => {
+        handle.pause();
+      }).toThrow("subscribe listeners");
+    });
+
+    it("rethrows a listener's error instead of the loop error", async () => {
+      const { manager } = startManualManager();
+      const handle = manager.uploadFile(createTestFile("a.txt"), {
+        path: "a.txt",
+      });
+      await waitForMicrotasks();
+      let shouldThrow = true;
+      manager.subscribe(() => {
+        if (shouldThrow) {
+          shouldThrow = false;
+          throw new Error("listener failed");
+        }
+      });
+      manager.subscribe(() => {
+        if (handle.upload.status === "paused") {
+          handle.resume();
+        } else {
+          handle.pause();
+        }
+      });
+
+      expect(() => {
+        handle.pause();
+      }).toThrow("listener failed");
     });
   });
 
