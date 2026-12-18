@@ -248,22 +248,68 @@ describe("StorageManager", () => {
       expect(recorded.at(-1)).toBe(current);
     });
 
-    it("throws instead of looping forever when listeners keep changing the state", () => {
+    it("finishes a long chain of listener changes that stops on its own", () => {
       const { manager } = startManualManager();
-      let listenerCalls = 0;
-      manager.subscribe(() => {
-        listenerCalls += 1;
-        if (listenerCalls < 1000) {
-          manager.uploadFile(createTestFile(`${listenerCalls}.txt`), {
-            path: `${listenerCalls}.txt`,
-          });
+      const queued = Array.from({ length: 500 }, (_, index) => `${index}.txt`);
+      const recorded: StorageState[] = [];
+      manager.subscribe((state) => {
+        recorded.push(state);
+        const next = queued.shift();
+        if (next !== undefined) {
+          manager.uploadFile(createTestFile(next), { path: next });
         }
       });
 
-      expect(() =>
-        manager.uploadFile(createTestFile("start.txt"), { path: "start.txt" })
-      ).toThrow();
-      expect(listenerCalls).toBeLessThan(1000);
+      manager.uploadFile(createTestFile("start.txt"), { path: "start.txt" });
+
+      expect(queued).toHaveLength(0);
+      expect(manager.getState().uploads).toHaveLength(501);
+      expect(recorded.at(-1)).toBe(manager.getState());
+    });
+
+    it("throws instead of looping forever when listeners keep changing the state", async () => {
+      const { manager } = startManualManager();
+      const handle = manager.uploadFile(createTestFile("a.txt"), {
+        path: "a.txt",
+      });
+      await waitForMicrotasks();
+      manager.subscribe(() => {
+        if (handle.upload.status === "paused") {
+          handle.resume();
+        } else {
+          handle.pause();
+        }
+      });
+
+      expect(() => {
+        handle.pause();
+      }).toThrow("subscribe listeners");
+    });
+
+    it("rethrows a listener's error instead of the loop error", async () => {
+      const { manager } = startManualManager();
+      const handle = manager.uploadFile(createTestFile("a.txt"), {
+        path: "a.txt",
+      });
+      await waitForMicrotasks();
+      let shouldThrow = true;
+      manager.subscribe(() => {
+        if (shouldThrow) {
+          shouldThrow = false;
+          throw new Error("listener failed");
+        }
+      });
+      manager.subscribe(() => {
+        if (handle.upload.status === "paused") {
+          handle.resume();
+        } else {
+          handle.pause();
+        }
+      });
+
+      expect(() => {
+        handle.pause();
+      }).toThrow("listener failed");
     });
   });
 
