@@ -1,5 +1,11 @@
 # firebase-storage-kit
 
+## 1.7.1
+
+### Patch Changes
+
+- [#71](https://github.com/marknesh/firebase-storage-kit/pull/71) [`50025a4`](https://github.com/marknesh/firebase-storage-kit/commit/50025a4c148aba4d922a61bfa71776d15d89850f) Thanks [@marknesh](https://github.com/marknesh)! - Fix uploads hanging after `pause()` and `resume()`. Firebase reports progress once more when an upload pauses, which set the status back to `uploading`, so `resume()` did nothing and the upload never continued. A paused upload now stays `paused` until you resume it. This also fixes `batch.pause()` and `batch.resume()`.
+
 ## 1.7.0
 
 ### Minor Changes
