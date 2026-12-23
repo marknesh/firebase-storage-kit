@@ -99,7 +99,9 @@ export class UploadHandle extends Emitter<UploadHandleEvents> {
       progress: totalBytes > 0 ? (bytesTransferred / totalBytes) * 100 : 0,
       totalBytes,
     });
-    if (this.upload.status !== "uploading") {
+    // Firebase reports progress once more when its task reaches the paused state. Only resume()
+    // may leave "paused"; otherwise a later resume() is ignored and the upload hangs.
+    if (this.upload.status !== "paused") {
       this._setStatus("uploading");
     }
     this.emit("progress", this.upload);
