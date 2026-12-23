@@ -165,6 +165,31 @@ describe("UploadHandle", () => {
       expect(resume).toHaveBeenCalledTimes(1);
     });
 
+    it("stays paused and can resume when progress is reported after pause", () => {
+      const handle = createHandle({ status: "uploading" });
+      const resume = mock(() => {});
+      const statuses: string[] = [];
+      handle._attachTask({
+        cancel: mock(() => {}),
+        pause: mock(() => {}),
+        resume,
+      });
+      handle.on("statusChange", (upload) => {
+        statuses.push(upload.status);
+      });
+
+      handle.pause();
+      handle._reportProgress(2, 5);
+
+      expect(handle.upload.status).toBe("paused");
+      expect(handle.upload.bytesTransferred).toBe(2);
+
+      handle.resume();
+
+      expect(resume).toHaveBeenCalledTimes(1);
+      expect(statuses).toEqual(["paused", "uploading"]);
+    });
+
     it("does not pause or resume after success", () => {
       const handle = createHandle({ status: "uploading" });
       const pause = mock(() => {});
