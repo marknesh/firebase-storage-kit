@@ -1,5 +1,13 @@
 # firebase-storage-kit
 
+## 1.7.1
+
+### Patch Changes
+
+- [#73](https://github.com/marknesh/firebase-storage-kit/pull/73) [`896ad3a`](https://github.com/marknesh/firebase-storage-kit/commit/896ad3a86b781b3da2784f72833cecef0a0f3c3a) Thanks [@marknesh](https://github.com/marknesh)! - Never upload a file again when only its download URL lookup fails. The file was already stored, but the failed lookup was treated as a failed upload, so the whole file was sent a second time. Now only the lookup is retried, using the same `retry` options, and `progress` stays where it was. If the lookup keeps failing, the upload still ends as `error`.
+
+- [#71](https://github.com/marknesh/firebase-storage-kit/pull/71) [`50025a4`](https://github.com/marknesh/firebase-storage-kit/commit/50025a4c148aba4d922a61bfa71776d15d89850f) Thanks [@marknesh](https://github.com/marknesh)! - Fix uploads hanging after `pause()` and `resume()`. Firebase reports progress once more when an upload pauses, which set the status back to `uploading`, so `resume()` did nothing and the upload never continued. A paused upload now stays `paused` until you resume it. This also fixes `batch.pause()` and `batch.resume()`.
+
 ## 1.7.0
 
 ### Minor Changes
