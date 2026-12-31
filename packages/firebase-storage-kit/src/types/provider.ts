@@ -9,7 +9,11 @@ export interface ProviderUploadTask {
 export interface ProviderUploadCallbacks {
   onProgress: (bytesTransferred: number, totalBytes: number) => void;
 
+  /** The upload itself failed, so uploading the file again may help. */
   onError: (error: Error) => void;
+
+  /** The file is stored, but its download URL could not be read. Must not cause another upload. */
+  onDownloadURLError: (error: Error) => void;
 
   onSuccess: (downloadURL: string) => void;
 }

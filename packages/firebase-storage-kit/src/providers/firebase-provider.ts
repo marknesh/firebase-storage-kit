@@ -77,7 +77,7 @@ export class FirebaseStorageProvider implements StorageProvider {
           try {
             downloadURL = await getDownloadURL(storageRef);
           } catch (error) {
-            callbacks.onError(toError(error));
+            callbacks.onDownloadURLError(toError(error));
             return;
           }
           try {
