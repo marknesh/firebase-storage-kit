@@ -386,6 +386,8 @@ export class StorageManager {
     let aborted = false;
     let pausedDuringRetry = false;
     let pendingRetryError: Error | null = null;
+    // Once the file is stored, later attempts only look up its download URL.
+    let fileStored = false;
 
     const clearRetryTimeout = (): void => {
       if (retryTimeout !== null) {
@@ -407,33 +409,58 @@ export class StorageManager {
     const shouldStop = (): boolean => aborted || handle._isTerminated();
 
     const retryController = {
+      handleFailure: (error: Error): void => {
+        currentTask = null;
+        if (shouldStop()) {
+          return;
+        }
+
+        if (
+          attempt < maxAttempts &&
+          isRetryableStorageError(error, retryOptions)
+        ) {
+          const delayMs = retryOptions
+            ? computeRetryDelay(attempt, retryOptions)
+            : 0;
+          retryController.scheduleRetry(error, delayMs);
+          return;
+        }
+
+        handle._reportError(error);
+      },
+      lookUpDownloadURL: async (): Promise<void> => {
+        let downloadURL: string;
+        try {
+          downloadURL = await this.provider.getDownloadURL(options.path);
+        } catch (error) {
+          retryController.handleFailure(
+            error instanceof Error ? error : new Error(String(error))
+          );
+          return;
+        }
+        // Outside the try: a listener that throws here is not a failed lookup.
+        handle._reportSuccess(downloadURL);
+      },
       runAttempt: (): void => {
         if (shouldStop()) {
           return;
         }
 
         attempt += 1;
-        handle._prepareAttempt(attempt);
+        handle._prepareAttempt(attempt, fileStored);
+
+        if (fileStored) {
+          void retryController.lookUpDownloadURL();
+          return;
+        }
 
         currentTask = this.provider.upload(handle.upload.file, options, {
+          onDownloadURLError: (error) => {
+            fileStored = true;
+            retryController.handleFailure(error);
+          },
           onError: (error) => {
-            currentTask = null;
-            if (shouldStop()) {
-              return;
-            }
-
-            if (
-              attempt < maxAttempts &&
-              isRetryableStorageError(error, retryOptions)
-            ) {
-              const delayMs = retryOptions
-                ? computeRetryDelay(attempt, retryOptions)
-                : 0;
-              retryController.scheduleRetry(error, delayMs);
-              return;
-            }
-
-            handle._reportError(error);
+            retryController.handleFailure(error);
           },
           onProgress: (bytesTransferred, totalBytes) => {
             handle._reportProgress(bytesTransferred, totalBytes);

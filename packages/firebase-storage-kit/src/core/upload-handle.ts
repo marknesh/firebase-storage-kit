@@ -108,17 +108,19 @@ export class UploadHandle extends Emitter<UploadHandleEvents> {
     this.onChange();
   }
 
-  /** @internal */
-  _prepareAttempt(attempt: number): void {
+  /**
+   * `fileStored`: this attempt only looks up the download URL, so the progress is kept.
+   * @internal
+   */
+  _prepareAttempt(attempt: number, fileStored = false): void {
     if (this.terminated) {
       return;
     }
     this.update({
       attempt,
-      bytesTransferred: 0,
       error: undefined,
-      progress: 0,
       retryAttempt: attempt,
+      ...(fileStored ? {} : { bytesTransferred: 0, progress: 0 }),
     });
     this.pausedDuringRetry = false;
     this._setStatus("uploading");

@@ -307,4 +307,99 @@ describe("upload retries", () => {
     expect(handle.upload.status).toBe("success");
     expect(onRetry).not.toHaveBeenCalled();
   });
+
+  describe("when the file is stored but its download URL lookup fails", () => {
+    const createStoredWithoutURLProvider = (
+      lookUpURL: (path: string) => Promise<string>
+    ) =>
+      createMockProvider({
+        getDownloadURL: lookUpURL,
+        uploadBehavior: {
+          onStart: (file, _options, callbacks) => {
+            queueMicrotask(() => {
+              callbacks.onProgress(file.size, file.size);
+              callbacks.onDownloadURLError(storageError("storage/unknown"));
+            });
+          },
+          type: "manual",
+        },
+      });
+
+    it("retries only the lookup and keeps the progress", async () => {
+      let lookupCount = 0;
+      const { provider, spies } = createStoredWithoutURLProvider(
+        async (path) => {
+          await Promise.resolve();
+          lookupCount += 1;
+          if (lookupCount === 1) {
+            throw storageError("storage/unknown");
+          }
+          return `https://example.com/${path}`;
+        }
+      );
+      const manager = new StorageManager(provider);
+      const handle = manager.uploadFile(createTestFile("photo.jpg"), {
+        path: "uploads/photo.jpg",
+        retry: { initialDelayMs: 5, jitter: false, maxDelayMs: 5 },
+      });
+      const progressAfterStored: number[] = [];
+      handle.on("statusChange", (upload) => {
+        progressAfterStored.push(upload.progress);
+      });
+
+      await delay(60);
+
+      expect(spies.upload).toHaveBeenCalledTimes(1);
+      expect(spies.getDownloadURL).toHaveBeenCalledTimes(2);
+      expect(handle.upload.status).toBe("success");
+      expect(handle.upload.downloadURL).toBe(
+        "https://example.com/uploads/photo.jpg"
+      );
+      expect(handle.upload.attempt).toBe(3);
+      expect(new Set(progressAfterStored)).toEqual(new Set([100]));
+    });
+
+    it("ends as error without uploading again when every lookup fails", async () => {
+      const { provider, spies } = createStoredWithoutURLProvider(async () => {
+        await Promise.resolve();
+        throw storageError("storage/unknown");
+      });
+      const manager = new StorageManager(provider);
+      const handle = manager.uploadFile(createTestFile("photo.jpg"), {
+        path: "uploads/photo.jpg",
+        retry: { initialDelayMs: 1, jitter: false, maxRetries: 2 },
+      });
+
+      await delay(40);
+
+      expect(spies.upload).toHaveBeenCalledTimes(1);
+      expect(spies.getDownloadURL).toHaveBeenCalledTimes(2);
+      expect(handle.upload.status).toBe("error");
+    });
+
+    it("ignores a lookup that finishes after cancel", async () => {
+      let lookupFinished = false;
+      const { provider, spies } = createStoredWithoutURLProvider(async () => {
+        await delay(50);
+        lookupFinished = true;
+        return "https://example.com/late.jpg";
+      });
+      const manager = new StorageManager(provider);
+      const handle = manager.uploadFile(createTestFile("photo.jpg"), {
+        path: "uploads/photo.jpg",
+        retry: { initialDelayMs: 1, jitter: false },
+      });
+
+      await delay(20);
+      expect(spies.getDownloadURL).toHaveBeenCalledTimes(1);
+      expect(lookupFinished).toBe(false);
+      handle.cancel();
+      await delay(60);
+
+      expect(lookupFinished).toBe(true);
+      expect(spies.upload).toHaveBeenCalledTimes(1);
+      expect(handle.upload.status).toBe("canceled");
+      expect(handle.upload.downloadURL).toBeUndefined();
+    });
+  });
 });

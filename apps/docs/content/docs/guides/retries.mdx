@@ -70,6 +70,10 @@ manager.uploadFile(file, {
   or quota instead of increasing `maxRetries`.
 </Callout>
 
+### When the file is stored but its URL lookup fails
+
+After the last byte is stored, the kit reads the file's download URL. If that read fails, only the read is retried and the file is **not** uploaded again. These retries count toward `maxRetries`. If they run out, or the error is not retryable, the upload ends as `error` even though the file is in the bucket.
+
 See [Troubleshooting](/docs/troubleshooting) for a fuller list of error codes.
 
 ## Related

@@ -218,7 +218,12 @@ describe("FirebaseStorageProvider", () => {
       const task = provider.upload(
         file,
         { path: "uploads/hello.txt" },
-        { onError, onProgress, onSuccess }
+        {
+          onDownloadURLError: mock(() => {}),
+          onError,
+          onProgress,
+          onSuccess,
+        }
       );
 
       await waitForMicrotasks();
@@ -232,7 +237,7 @@ describe("FirebaseStorageProvider", () => {
       expect(typeof task.resume).toBe("function");
     });
 
-    it("calls onError when getDownloadURL fails after upload completes", async () => {
+    it("calls onDownloadURLError, not onError, when getDownloadURL fails after upload completes", async () => {
       firebaseMocks.uploadBytesResumable.mockImplementationOnce(() => ({
         cancel: mock(() => {}),
         on: mock<UploadTaskOnHandler>((_event, progress, _error, complete) => {
@@ -249,11 +254,13 @@ describe("FirebaseStorageProvider", () => {
         throw new Error("url failed");
       });
 
+      const onDownloadURLError = mock(() => {});
       const onError = mock(() => {});
       provider.upload(
         new File(["hello"], "hello.txt"),
         { path: "uploads/hello.txt" },
         {
+          onDownloadURLError,
           onError,
           onProgress: mock(() => {}),
           onSuccess: mock(() => {}),
@@ -263,7 +270,8 @@ describe("FirebaseStorageProvider", () => {
       await waitForMicrotasks();
       await waitForMicrotasks();
 
-      expect(onError).toHaveBeenCalledWith(expect.any(Error));
+      expect(onDownloadURLError).toHaveBeenCalledWith(expect.any(Error));
+      expect(onError).not.toHaveBeenCalled();
     });
 
     it("rethrows an onSuccess throw outside the upload instead of calling onError", async () => {
@@ -283,6 +291,7 @@ describe("FirebaseStorageProvider", () => {
           new File(["hello"], "hello.txt"),
           { path: "uploads/hello.txt" },
           {
+            onDownloadURLError: mock(() => {}),
             onError,
             onProgress: mock(() => {}),
             onSuccess: () => {
@@ -316,6 +325,7 @@ describe("FirebaseStorageProvider", () => {
         new File(["hello"], "hello.txt"),
         { path: "uploads/hello.txt" },
         {
+          onDownloadURLError: mock(() => {}),
           onError: mock(() => {}),
           onProgress: mock(() => {}),
           onSuccess: mock(() => {}),
@@ -337,6 +347,7 @@ describe("FirebaseStorageProvider", () => {
           path: "uploads/hello.txt",
         },
         {
+          onDownloadURLError: mock(() => {}),
           onError: mock(() => {}),
           onProgress: mock(() => {}),
           onSuccess: mock(() => {}),
@@ -364,6 +375,7 @@ describe("FirebaseStorageProvider", () => {
           path: "uploads/hello.txt",
         },
         {
+          onDownloadURLError: mock(() => {}),
           onError: mock(() => {}),
           onProgress: mock(() => {}),
           onSuccess: mock(() => {}),
@@ -392,6 +404,7 @@ describe("FirebaseStorageProvider", () => {
           path: "uploads/hello.txt",
         },
         {
+          onDownloadURLError: mock(() => {}),
           onError: mock(() => {}),
           onProgress: mock(() => {}),
           onSuccess: mock(() => {}),
@@ -417,6 +430,7 @@ describe("FirebaseStorageProvider", () => {
         file,
         { path: "uploads/hello.txt" },
         {
+          onDownloadURLError: mock(() => {}),
           onError: mock(() => {}),
           onProgress: mock(() => {}),
           onSuccess: mock(() => {}),
@@ -447,6 +461,7 @@ describe("FirebaseStorageProvider", () => {
         new File(["hello"], "hello.txt"),
         { path: "uploads/hello.txt" },
         {
+          onDownloadURLError: mock(() => {}),
           onError: mock(() => {}),
           onProgress: mock(() => {}),
           onSuccess: mock(() => {}),
